@@ -109,6 +109,27 @@ Future TCP/timer/readiness/Binder capabilities can add checked choices/adapters.
 Event streams, callbacks, cancellation, and lifetimes need a separate explicit
 contract rather than being hidden inside synchronous requests.
 
+## Inline page text
+
+`Fieldmouse.Page_scripts.evaluate_page_script` is the embedded entry point for
+a bounded subset of classic JavaScript. The caller supplies the known element
+IDs and one script. It receives the final text for the elements touched by that
+script, in first-touch order. For example:
+
+```javascript
+const message = 'Ready';
+document.getElementById('status').textContent = message + ' to read';
+```
+
+This entry point accepts semicolon-terminated `const` declarations for strings
+and `document.getElementById('literal').textContent` assignments. Values can be
+quoted strings, declared string constants, or concatenations of those. Quoted
+strings support `\\`, `\'`, `\"`, `\n`, `\r`, and `\t` escapes. A script error or
+missing ID yields no update list. The caller applies each result as plain text.
+The evaluator has no access to files, subprocesses, network, markup insertion,
+or page events. Inputs are capped at 8,192 script characters, 128 unique IDs,
+256 characters per ID, and 4,096 characters per evaluated string.
+
 ## Build, installation, and acceptance
 
 CI tests the reproducible full-SHA pin

@@ -1,6 +1,7 @@
 module Tests
 
 import Fieldmouse
+import Fieldmouse.Page_scripts
 import System
 import Data.Text
 
@@ -351,6 +352,71 @@ check_function_scope_transitions = do
     "function call depth exceeded 256"
 
 covering
+assert_page_updates : Text → List Text → Text → List (Text, Text) → IO ()
+assert_page_updates name ids source expected =
+  case evaluate_page_script ids source of
+    Left problem ⇒ fail (name ++ " — " ++ problem)
+    Right actual ⇒
+      if actual ≟ expected then pass name else fail (name ++ " — unexpected page updates: " ++ show actual)
+
+covering
+assert_page_failure : Text → List Text → Text → Text → IO ()
+assert_page_failure name ids source expected =
+  case evaluate_page_script ids source of
+    Left problem ⇒
+      if problem ≟ expected then pass name else fail (name ++ " — unexpected diagnostic: " ++ problem)
+    Right actual ⇒ fail (name ++ " — unexpected page updates: " ++ show actual)
+
+covering
+check_embedded_page_scripts : IO ()
+check_embedded_page_scripts = do
+  assert_page_updates "page script stages only the touched element" ["status", "other"]
+    "document.getElementById('status').textContent = '<b>Ready</b>';"
+    [("status", "<b>Ready</b>")]
+  assert_page_updates "page script takes the final value in first-touch order" ["a", "b"]
+    "const part = 'a'; document.getElementById('b').textContent = 'before'; document.getElementById('a').textContent = 'later'; document.getElementById('b').textContent = part + '\\n' + 'ready';"
+    [("b", "a\nready"), ("a", "later")]
+  assert_page_updates "line comments end at a carriage return in page scripts" ["status"]
+    "// comment\rdocument.getElementById('status').textContent = 'Ready';"
+    [("status", "Ready")]
+  assert_page_failure "an unknown page ID returns no staged changes" ["status"]
+    "document.getElementById('status').textContent = 'staged'; document.getElementById('missing').textContent = 'no';"
+    "page-script element not found: 'missing'"
+  assert_page_failure "a malformed later statement returns no staged changes" ["status"]
+    "document.getElementById('status').textContent = 'staged'; document.getElementById('status').textContent = 'no'"
+    "expected ';' or '+' after page-script text"
+  assert_page_failure "page scripts cannot call a command-host operation" ["status"]
+    "document.getElementById('status').textContent = 'staged'; writeText('path', 'no');"
+    "unsupported page-script statement"
+  assert_page_failure "page scripts cannot loop" ["status"]
+    "while (true) { document.getElementById('status').textContent = 'no'; }"
+    "unsupported page-script statement"
+  assert_page_failure "page scripts do not accept Field Mouse assignment arrows" ["status"]
+    "document.getElementById('status').textContent ← 'no';"
+    "unsupported page-script statement"
+  assert_page_failure "page scripts cannot silently decode an unsupported escape" ["status"]
+    "document.getElementById('status').textContent = '\\u0041';"
+    "unsupported page-script string escape"
+  assert_page_failure "page scripts reject raw newline inside a string" ["status"]
+    "document.getElementById('status').textContent = 'before\nafter';"
+    "unescaped line terminator in page-script string"
+  assert_page_failure "page scripts refuse duplicate element IDs" ["status", "status"]
+    "document.getElementById('status').textContent = 'no';"
+    "duplicate page-script element ID"
+  assert_page_failure "page scripts refuse duplicate declarations" ["status"]
+    "const x = 'before'; document.getElementById('status').textContent = x; const x = 'after';"
+    "duplicate page-script constant 'x'"
+  assert_page_failure "page scripts refuse rebinding document" ["status"]
+    "const document = 'no'; document.getElementById('status').textContent = 'no';"
+    "unsupported page-script constant name"
+  assert_page_failure "page scripts limit source size" []
+    (pack (replicate 8193 ' '))
+    "page-script source exceeds 8192 characters"
+  assert_page_failure "page scripts limit concatenated text" ["status"]
+    ("const x = '" ++ pack (replicate 2049 'X') ++ "'; document.getElementById('status').textContent = x + x;")
+    "page-script text exceeds 4096 characters"
+
+covering
 main : IO ()
 main = do
   check_output_and_construction
@@ -361,4 +427,5 @@ main = do
   check_paths_and_host_responses
   check_rejected_runtime_operations
   check_function_scope_transitions
+  check_embedded_page_scripts
   putStrLn "Field Mouse language and structured-runtime tests passed"

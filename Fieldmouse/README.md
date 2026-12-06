@@ -10,6 +10,7 @@ and `render` names remain available through that entry point.
 | What can the language represent? | [Language_types.idric](Language_types.idric) |
 | How are comments, words, strings and symbols read? | [Tokenize_source.idric](Tokenize_source.idric) |
 | What does a source expression mean grammatically? | [Parse_source.idric](Parse_source.idric) |
+| How can an embedded page script set element text? | [Page_scripts.idric](Page_scripts.idric) |
 | How do numbers, equality, truth and console display work? | [Primitive_values.idric](Primitive_values.idric) |
 | How do variables and mutable objects keep their identity? | [Runtime_storage.idric](Runtime_storage.idric) |
 | How do statements, expressions and user functions run? | [Evaluate_program.idric](Evaluate_program.idric) |
