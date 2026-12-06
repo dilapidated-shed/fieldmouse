@@ -20,8 +20,10 @@ DIFFERENT: This is NOT currently a drop-in JavaScript engine, nor V8,
   Node, a browser JS runtime, or the old C MuJS implementation. The active
   interpreter is written in Idriç and uses its own source language.
 GOAL: The original intention included accepting unchanged JavaScript as well
-  as experimenting with a changed syntax. A separate conventional-JS mode
-  has NOT been delivered. Merely naming a file .js does not activate one.
+  as experimenting with a changed syntax. A conventional-JS mode for the
+  command remains a goal. Merely naming a file .js does not activate one.
+LIMITED: The separate embedded page-script entry point accepts a small
+  conventional-JS subset for assigning textContent. See README.md.
 DIFFERENT: Standard JavaScript examples copied from the web commonly fail
   to parse, or run with different semantics. Do not claim ES5/ES6/Node
   compatibility merely because examples of arrays and functions work.

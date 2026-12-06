@@ -1,0 +1,147 @@
+module Fieldmouse.Page_scripts
+
+import Data.List
+import Data.Text
+import Fieldmouse.Language_types
+import Fieldmouse.Runtime_storage
+import Fieldmouse.Tokenize_source
+
+%default covering
+
+choice page_text_piece one_of
+  page_text_literal Text
+  page_text_constant Text
+
+choice page_statement one_of
+  define_page_constant Text (List page_text_piece)
+  set_element_text Text (List page_text_piece)
+
+maximum_source_length : Number
+maximum_source_length = 8192
+
+maximum_element_count : Number
+maximum_element_count = 128
+
+maximum_id_length : Number
+maximum_id_length = 256
+
+maximum_text_length : Number
+maximum_text_length = 4096
+
+valid_binding_character : Char → Bool
+valid_binding_character character =
+  (character >= 'A' && character <= 'Z') ||
+  (character >= 'a' && character <= 'z') ||
+  (character >= '0' && character <= '9') || character ≟ '_' || character ≟ '$'
+
+valid_page_constant_name : Text → Bool
+valid_page_constant_name name =
+  all valid_binding_character (unpack name) &&
+  not (elem name
+    [ "arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger"
+    , "default", "delete", "do", "document", "else", "enum", "eval", "export", "extends", "false"
+    , "finally", "for", "function", "if", "implements", "import", "in", "instanceof", "interface"
+    , "let", "new", "null", "package", "private", "protected", "public", "return", "static", "super"
+    , "switch", "this", "throw", "true", "try", "typeof", "undefined", "var", "void", "while", "with", "yield"
+    ])
+
+parse_text_piece : List token → Either Text (page_text_piece, List token)
+parse_text_piece (text_token text :: rest) = Right (page_text_literal text, rest)
+parse_text_piece (word_token name :: rest) =
+  if valid_page_constant_name name
+    then Right (page_text_constant name, rest)
+    else Left "expected a string literal or page-script constant"
+parse_text_piece _ = Left "expected a string literal or page-script constant"
+
+parse_string_assignment : List token → Either Text (List page_text_piece, List token)
+parse_string_assignment source = do
+  (piece, rest) ← parse_text_piece source
+  case rest of
+    symbol_token ";" :: next ⇒ Right ([piece], next)
+    symbol_token "+" :: next ⇒ do
+      (more, after) ← parse_string_assignment next
+      Right (piece :: more, after)
+    _ ⇒ Left "expected ';' or '+' after page-script text"
+
+parse_page_statement : List token → Either Text (page_statement, List token)
+parse_page_statement (word_token "const" :: word_token name :: symbol_token "=" :: rest) = do
+  if valid_page_constant_name name then Right () else Left "unsupported page-script constant name"
+  (pieces, more) ← parse_string_assignment rest
+  Right (define_page_constant name pieces, more)
+parse_page_statement (word_token "document" :: symbol_token "." :: word_token "getElementById" ::
+    symbol_token "(" :: text_token target :: symbol_token ")" :: symbol_token "." ::
+    word_token "textContent" :: symbol_token "=" :: rest) = do
+  (pieces, more) ← parse_string_assignment rest
+  Right (set_element_text target pieces, more)
+parse_page_statement _ = Left "unsupported page-script statement"
+
+parse_page_statements : List token → Either Text (List page_statement)
+parse_page_statements [] = Right []
+parse_page_statements input = do
+  (first, remaining) ← parse_page_statement input
+  later ← parse_page_statements remaining
+  Right (first :: later)
+
+resolve_text_piece : List (Text, Text) → page_text_piece → Either Text Text
+resolve_text_piece _ (page_text_literal text) = Right text
+resolve_text_piece constants (page_text_constant name) =
+  case find_entry_by_key name constants of
+    Nothing ⇒ Left ("unknown page-script constant '" ++ name ++ "'")
+    Just text ⇒ Right text
+
+resolve_text_expression : List (Text, Text) → List page_text_piece → Either Text Text
+resolve_text_expression constants = collect ""
+  where
+    collect : Text → List page_text_piece → Either Text Text
+    collect current [] = Right current
+    collect current (piece :: rest) = do
+      next ← resolve_text_piece constants piece
+      let text = current ++ next
+      if length (unpack text) > maximum_text_length
+        then Left "page-script text exceeds 4096 characters"
+        else collect text rest
+
+record Page_values where
+  constructor Page_values_so_far
+  constants : List (Text, Text)
+  updates : List (Text, Text)
+
+run_page_statements : List Text → Page_values → List page_statement → Either Text (List (Text, Text))
+run_page_statements ids state [] = Right state.updates
+run_page_statements ids state (define_page_constant name pieces :: rest) = do
+  case find_entry_by_key name state.constants of
+    Just _ ⇒ Left ("duplicate page-script constant '" ++ name ++ "'")
+    Nothing ⇒ Right ()
+  text ← resolve_text_expression state.constants pieces
+  let next = { constants := (name, text) :: state.constants } state
+  run_page_statements ids next rest
+run_page_statements ids state (set_element_text target pieces :: rest) = do
+  if elem target ids then Right () else Left ("page-script element not found: '" ++ target ++ "'")
+  text ← resolve_text_expression state.constants pieces
+  let next = { updates := replace_entry_or_append target text state.updates } state
+  run_page_statements ids next rest
+
+validate_element_ids : List Text → Either Text ()
+validate_element_ids ids =
+  if length (take (S maximum_element_count) ids) > maximum_element_count
+    then Left "page-script element count exceeds 128"
+    else check [] ids
+  where
+    check : List Text → List Text → Either Text ()
+    check seen [] = Right ()
+    check seen (current :: rest) =
+      if current ≟ "" || length (unpack current) > maximum_id_length
+        then Left "invalid page-script element ID length"
+        else if elem current seen then Left "duplicate page-script element ID"
+        else check (current :: seen) rest
+
+public export
+evaluate_page_script : List Text → Text → Either Text (List (Text, Text))
+evaluate_page_script ids source = do
+  validate_element_ids ids
+  if length (unpack source) > maximum_source_length
+    then Left "page-script source exceeds 8192 characters"
+    else Right ()
+  tokens ← tokenize_page_source source
+  statements ← parse_page_statements tokens
+  run_page_statements ids (Page_values_so_far [] []) statements
