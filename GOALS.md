@@ -14,9 +14,10 @@ of equality without inheriting every historical JavaScript convention.
 
 An equally important part of the original idea was to **continue accepting
 ordinary existing JavaScript**, rather than making people rewrite every script
-to use the experimental notation. That compatibility goal has NOT been
-implemented. The present interpreter recognizes its own JavaScript-like dialect;
-it is not an ECMAScript or Node replacement.
+to use the experimental notation. The shell interpreter uses its own
+JavaScript-like dialect. A separate embedded entry point accepts a
+[small inline page subset](README.md#inline-page-text). Accepting existing
+JavaScript generally remains a goal.
 
 The project began from an extended **MuJS**, a small embeddable JavaScript
 interpreter in C, not V8 or MicroPython. In August 2026, the active runtime was
