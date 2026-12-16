@@ -2,7 +2,7 @@ name: Field Mouse contract
 
 on:
   push:
-    branches: [master, 'runtime/**']
+    branches: [fieldmouse, 'runtime/**']
   pull_request:
 
 jobs:
